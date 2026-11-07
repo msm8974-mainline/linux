@@ -104,11 +104,12 @@ static const struct hfpll_data msm8974 = {
 
 static const struct of_device_id qcom_hfpll_match_table[] = {
 	{ .compatible = "qcom,msm8974-hfpll", .data = &msm8974 },
-	{ .compatible = "qcom,hfpll", .data = &msm8974 },
 	{ .compatible = "qcom,msm8976-hfpll-a53", .data = &msm8976_a53 },
 	{ .compatible = "qcom,msm8976-hfpll-a72", .data = &msm8976_a72 },
 	{ .compatible = "qcom,msm8976-hfpll-cci", .data = &msm8976_cci },
 	{ .compatible = "qcom,qcs404-hfpll", .data = &qcs404 },
+	/* Deprecated in bindings */
+	{ .compatible = "qcom,hfpll", .data = &qcs404 },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, qcom_hfpll_match_table);
