@@ -435,8 +435,14 @@ static int krait_cc_probe(struct platform_device *pdev)
 	struct clk_hw *mux, *l2_pri_mux;
 	struct clk *clk, **clks;
 	bool unique_aux = !!device_get_match_data(dev);
+	int ret;
 
-	if (!unique_aux)	/* msm8974 family (krait-cc-v2) */
+	/*
+	 * The APC registers are hard-coded msm8974 addresses, so do not rely
+	 * on krait-cc-v2 alone (the binding does not tie it to one SoC).
+	 */
+	if (!unique_aux && (of_machine_is_compatible("qcom,msm8974") ||
+			    of_machine_is_compatible("qcom,apq8074")))
 		krait_apc_hw_init(dev);
 
 	/* Rate is 1 because 0 causes problems for __clk_mux_determine_rate */
@@ -449,7 +455,10 @@ static int krait_cc_probe(struct platform_device *pdev)
 						"gpll0_vote", 0, 1, 2);
 		if (IS_ERR(clk))
 			return PTR_ERR(clk);
-		clk_prepare_enable(clk);
+		/* Keep GPLL0 voted: the <= 300 MHz rates run from acpu_aux */
+		ret = clk_prepare_enable(clk);
+		if (ret)
+			return dev_err_probe(dev, ret, "failed to enable acpu_aux\n");
 	}
 
 	/* Krait configurations have at most 4 CPUs and one L2 */
