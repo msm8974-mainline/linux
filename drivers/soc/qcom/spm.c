@@ -404,9 +404,8 @@ void spm_set_low_power_mode(struct spm_driver_data *drv,
 	raw_spin_unlock_irqrestore(&spm_lock, flags);
 }
 
-static int spm_set_voltage_sel(struct regulator_dev *rdev, unsigned int selector)
+static int spm_program_vdd(struct spm_driver_data *drv, unsigned int selector)
 {
-	struct spm_driver_data *drv = rdev_get_drvdata(rdev);
 	unsigned long flags;
 
 	drv->volt_sel_req = selector;
@@ -441,6 +440,11 @@ static int spm_set_voltage_sel(struct regulator_dev *rdev, unsigned int selector
 	 * aborts the transition for the same reason.
 	 */
 	return drv->set_vdd_ret;
+}
+
+static int spm_set_voltage_sel(struct regulator_dev *rdev, unsigned int selector)
+{
+	return spm_program_vdd(rdev_get_drvdata(rdev), selector);
 }
 
 static int spm_stats_show(struct seq_file *s, void *data)
@@ -509,6 +513,8 @@ static void smp_set_vdd_v1_1(void *data)
 				     1, 200, false,
 				     drv, SPM_REG_STS1)) {
 		dev_err_ratelimited(drv->dev, "timeout setting the voltage (%x %x)!\n", sts, vlevel);
+		drv->set_vdd_ret = -ETIMEDOUT;
+		drv->vdd_timeouts++;
 		goto enable_avs;
 	}
 	drv->volt_sel = volt_sel;
@@ -656,6 +662,7 @@ static int spm_register_regulator(struct device *dev, struct spm_driver_data *dr
 	};
 	struct regulator_desc *rdesc;
 	struct regulator_dev *rdev;
+	unsigned int init_sel;
 	int ret;
 	bool found;
 
@@ -694,25 +701,23 @@ static int spm_register_regulator(struct device *dev, struct spm_driver_data *dr
 
 	ret = linear_range_get_selector_high(drv->reg_data->range,
 					     drv->reg_data->init_uV,
-					     &drv->volt_sel,
-					     &found);
+					     &init_sel, &found);
 	if (ret) {
 		dev_err(dev, "Initial uV value out of bounds\n");
 		return ret;
 	}
-	drv->volt_sel_req = drv->volt_sel;
 
 	/*
-	 * Program initial voltage to hardware so the SAW2 VCTL register
-	 * matches the value we report via get_voltage_sel.
+	 * Program the initial voltage so the hardware matches what
+	 * get_voltage_sel() reports.  If the PMIC never confirms it, do not
+	 * register the regulator: reporting a level the rail is not at would
+	 * let the first OPP transition skip its write.  Without the regulator
+	 * cpufreq stays off and the CPUs keep the boot voltage and clock.
 	 */
-	if (drv->reg_data->set_vdd) {
-		if (drv->reg_cpu >= 0)
-			smp_call_function_single(drv->reg_cpu,
-						 drv->reg_data->set_vdd,
-						 drv, true);
-		else
-			drv->reg_data->set_vdd(drv);
+	ret = spm_program_vdd(drv, init_sel);
+	if (ret) {
+		dev_err(dev, "failed to program initial voltage: %d\n", ret);
+		return ret;
 	}
 
 	rdev = devm_regulator_register(dev, rdesc, &config);
